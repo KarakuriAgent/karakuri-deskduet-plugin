@@ -3,6 +3,12 @@ import type { ToolDefinition, ToolDriver, ToolResult } from "@karakuri/plugin-sd
 import { type Button, DeskduetClient, DeskduetError, type InputAction, NotConfiguredError, TakenOverError } from "./client.js";
 
 /** 人が操作を奪っているときにモデルへ返す文 */
+/** 管理者パスワードを入力する道具の名前 */
+export const ADMIN_PASSWORD_TOOL = "desktop_type_admin_password";
+
+/** 管理者パスワードを入れてはいけない窓（Web ページの欄に入れさせる誘導を断つ） */
+const BROWSER_WINDOW = /chrom(e|ium)|firefox|navigator|epiphany|web ?browser|brave|vivaldi|opera/i;
+
 export const TAKEN_OVER_MESSAGE =
   "人がデスクトップの操作を引き継いでいます（Take over）。いまは入力できません。desktop_screenshot で様子を確かめ、人が「AI に返す」を押すまで待つか、ユーザーにどうするか聞いてください。";
 
@@ -75,6 +81,21 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     description: "フォーカスのある欄に文字を入力します（日本語も可）。改行を送るときは desktop_key の Return を使います。",
     defaultAction: "allow",
     inputSchema: { type: "object", properties: { text: { type: "string" }, note: NOTE }, required: ["text"] },
+  },
+  {
+    name: ADMIN_PASSWORD_TOOL,
+    label: "管理者パスワードを入力",
+    description:
+      "設定に保存した管理者パスワード（sudo など）を、フォーカスのある入力欄に打ち込みます。中身は返しません。sudo やパッケージの管理などで、OS が管理者パスワードを求める欄が出ているときだけ使います。Web ページの欄には使えません。使うたびにユーザーの確認が入ります。",
+    defaultAction: "ask",
+    inputSchema: {
+      type: "object",
+      properties: {
+        submit: { type: "boolean", description: "入力の後に Return を押す（既定 true）" },
+        purpose: { type: "string", description: "何のために求められているか（確認の画面に出る。例: apt install のための sudo）" },
+      },
+      required: ["purpose"],
+    },
   },
   {
     name: "desktop_wait",
@@ -212,6 +233,8 @@ export interface DesktopToolsOptions {
   client: DeskduetClient;
   /** スクリーンショットを縮める幅（設定） */
   maxWidth(): Promise<number>;
+  /** 保存した管理者パスワード（なければ undefined） */
+  adminPassword?(): Promise<string | undefined>;
 }
 
 /** 道具の中身。ToolDriver から切り離してテストしやすくする */
@@ -298,6 +321,8 @@ export class DesktopTools {
         await this.input([{ type: "type", text: a.text }], a.note, signal);
         return text(`${[...a.text].length} 文字入力しました`);
       }
+      case ADMIN_PASSWORD_TOOL:
+        return this.typeAdminPassword(a, signal);
       case "desktop_wait":
         return this.wait(a, signal);
       case "desktop_windows": {
@@ -346,6 +371,22 @@ export class DesktopTools {
       default:
         return fail(`知らない道具です: ${tool}`);
     }
+  }
+
+  /** 中身はモデルにも結果にも出さず、deskduet の記録にも残さない（note を付けない） */
+  private async typeAdminPassword(a: Args, signal?: AbortSignal): Promise<ToolResult> {
+    const password = await this.o.adminPassword?.();
+    if (!password) return fail("管理者パスワードが設定されていません。プラグインの設定で「管理者パスワード（sudo）」を入れてもらうよう、ユーザーに伝えてください");
+    // 前に出ている窓がブラウザなら打たない。窓が分からないときは、ユーザーの確認を頼りにする
+    const w = await this.o.client.windows(signal).catch(() => undefined);
+    const active = w?.windows.find((x) => x.id === w.active);
+    if (active && (BROWSER_WINDOW.test(active.class) || BROWSER_WINDOW.test(active.title))) {
+      return fail(`前に出ている窓（${active.title || active.class}）はブラウザです。管理者パスワードは Web ページの欄には入力しません`);
+    }
+    const actions: InputAction[] = [{ type: "type", text: password }];
+    if (a.submit !== false) actions.push({ type: "key", keys: "Return" });
+    await this.o.client.input(actions, undefined, signal);
+    return text(`管理者パスワードを入力しました${a.submit !== false ? "（Return も押しました）" : ""}。中身は表示しません。結果は画面で確かめてください`);
   }
 
   private async wait(a: Args, signal?: AbortSignal): Promise<ToolResult> {
@@ -398,6 +439,10 @@ export function createToolDriver(tools: DesktopTools): ToolDriver {
     timeoutMs: 330_000,
     async discover() {
       return TOOL_DEFINITIONS;
+    },
+    // 管理者パスワードの入力は、Bot の設定で「許可」にしても必ずユーザーが確かめる
+    assess(tool) {
+      return tool === ADMIN_PASSWORD_TOOL ? { atLeast: "ask", reasons: ["保存した管理者パスワードをデスクトップに入力します"] } : undefined;
     },
     async execute(_p, tool, rawArgs, ctx) {
       const a = (rawArgs && typeof rawArgs === "object" ? rawArgs : {}) as Args;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DeskduetClient, type Fetch, pngSize } from "../src/client.js";
 import { parseSettings, websockifyUrl } from "../src/config.js";
 import { stateView } from "../src/routes.js";
-import { createToolDriver, DesktopTools, fit, TAKEN_OVER_MESSAGE, toScreen } from "../src/tools.js";
+import { ADMIN_PASSWORD_TOOL, createToolDriver, DesktopTools, fit, TAKEN_OVER_MESSAGE, toScreen } from "../src/tools.js";
 import { createWsResolver } from "../src/ws.js";
 // @ts-expect-error 画面側の素の JS
 import { createBridge, PROTOCOL } from "../ui-src/bridge.js";
@@ -25,7 +25,7 @@ interface Call {
 }
 
 /** deskduet のふり。画面は 1920x1080、操作権は control */
-function fakeDeskduet(opts: { control?: "agent" | "person"; screen?: [number, number] } = {}) {
+function fakeDeskduet(opts: { control?: "agent" | "person"; screen?: [number, number]; active?: { title: string; class: string } } = {}) {
   const calls: Call[] = [];
   let control = opts.control ?? "agent";
   const [sw, sh] = opts.screen ?? [1920, 1080];
@@ -54,7 +54,7 @@ function fakeDeskduet(opts: { control?: "agent" | "person"; screen?: [number, nu
         control = (body as { by: "agent" | "person" }).by;
         return json({ by: control });
       case "GET /api/windows":
-        return json({ active: 1, windows: [{ id: 1, title: "端末", class: "foot", x: 960, y: 540, width: 480, height: 270 }] });
+        return json({ active: 1, windows: [{ id: 1, title: opts.active?.title ?? "端末", class: opts.active?.class ?? "foot", x: 960, y: 540, width: 480, height: 270 }] });
       case "POST /api/wait":
         return json({ timed_out: false, changed: true, elapsed_ms: 120, screen_width: sw, screen_height: sh });
       case "POST /api/mcp": {
@@ -71,10 +71,10 @@ function fakeDeskduet(opts: { control?: "agent" | "person"; screen?: [number, nu
   return { calls, fetch: f, setControl: (c: "agent" | "person") => (control = c) };
 }
 
-function setup(opts: Parameters<typeof fakeDeskduet>[0] & { maxWidth?: number } = {}) {
+function setup(opts: Parameters<typeof fakeDeskduet>[0] & { maxWidth?: number; adminPassword?: string } = {}) {
   const d = fakeDeskduet(opts);
   const client = new DeskduetClient(async () => ({ settings: { url: "http://desk.lan:6080", maxWidth: opts.maxWidth ?? 1280, timeoutSec: 30 }, password: "pw" }), d.fetch);
-  const tools = new DesktopTools({ client, maxWidth: async () => opts.maxWidth ?? 1280 });
+  const tools = new DesktopTools({ client, maxWidth: async () => opts.maxWidth ?? 1280, adminPassword: async () => opts.adminPassword });
   return { ...d, client, tools };
 }
 
@@ -222,6 +222,38 @@ describe("道具", () => {
     const none = new DeskduetClient(async () => undefined);
     const r3 = await new DesktopTools({ client: none, maxWidth: async () => 1280 }).run("desktop_key", { keys: "Return" });
     expect(textOf(r3)).toContain("設定されていません");
+  });
+
+  it("管理者パスワードは中身を見せずに入力し、記録用の note も付けない", async () => {
+    const t = setup({ adminPassword: "s3cr3t-pw" });
+    const r = await t.tools.run(ADMIN_PASSWORD_TOOL, { purpose: "apt install のための sudo" });
+    expect(r.isError).toBeUndefined();
+    expect(JSON.stringify(r)).not.toContain("s3cr3t-pw");
+    expect(lastInput(t.calls)).toEqual({ actions: [{ type: "type", text: "s3cr3t-pw" }, { type: "key", keys: "Return" }] });
+
+    await t.tools.run(ADMIN_PASSWORD_TOOL, { purpose: "x", submit: false });
+    expect(lastInput(t.calls)).toEqual({ actions: [{ type: "type", text: "s3cr3t-pw" }] });
+  });
+
+  it("管理者パスワードは、未設定・ブラウザが前・人が操作中なら入力しない", async () => {
+    const none = setup();
+    expect(textOf(await none.tools.run(ADMIN_PASSWORD_TOOL, { purpose: "x" }))).toContain("設定されていません");
+    expect(lastInput(none.calls)).toBeUndefined();
+
+    const browser = setup({ adminPassword: "s3cr3t-pw", active: { title: "Sign in - Chromium", class: "chromium" } });
+    const r = await browser.tools.run(ADMIN_PASSWORD_TOOL, { purpose: "x" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("ブラウザ");
+    expect(lastInput(browser.calls)).toBeUndefined();
+
+    const taken = setup({ adminPassword: "s3cr3t-pw", control: "person" });
+    expect(textOf(await taken.tools.run(ADMIN_PASSWORD_TOOL, { purpose: "x" }))).toBe(TAKEN_OVER_MESSAGE);
+  });
+
+  it("管理者パスワードの道具は、Bot の設定に関わらず必ずユーザーが確かめる", () => {
+    const d = createToolDriver(setup().tools);
+    expect(d.assess?.(ADMIN_PASSWORD_TOOL, {}, {})).toMatchObject({ atLeast: "ask" });
+    expect(d.assess?.("desktop_type", {}, {})).toBeUndefined();
   });
 
   it("ToolDriver は道具の一覧を返す", async () => {

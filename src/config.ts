@@ -14,6 +14,12 @@ export const SETTING_FIELDS: PluginSettingField[] = [
   },
   { name: "password", label: "WEB_PASSWORD", type: "secret", required: true, hint: "deskduet の WEB_PASSWORD。暗号化して保管し、画面には渡しません" },
   {
+    name: "adminPassword",
+    label: "管理者パスワード（sudo）",
+    type: "secret",
+    hint: "画面で管理者パスワードを求められたときに、Bot が中身を見ずに入力できるようにします。使うたびにあなたの確認が必要です",
+  },
+  {
     name: "maxWidth",
     label: "Bot に見せる画面の幅（px）",
     type: "number",

@@ -29,6 +29,7 @@ const plugin: KarakuriPlugin = {
     const client = new DeskduetClient(async () => connectionFrom(await settings.get(), await settings.secret("password")));
     tools = new DesktopTools({
       client,
+      adminPassword: () => settings.secret("adminPassword"),
       maxWidth: async () => {
         try {
           return parseSettings(await settings.get()).maxWidth;
