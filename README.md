@@ -1,6 +1,6 @@
 # karakuri-deskduet-plugin
 
-[karakuri](https://github.com/KarakuriAgent/karakuri) の Bot に、別の PC で動く Linux デスクトップを操作させる外部プラグインです（[#47](https://github.com/KarakuriAgent/karakuri/issues/47)）。デスクトップは [deskduet](https://github.com/fcwu/deskduet) の Docker コンテナで、karakuri 本体の Mac とは切り離して動かします。
+[karakuri](https://github.com/KarakuriAgent/karakuri) の Bot に、別の PC で動く Linux デスクトップを操作させる外部プラグインです。デスクトップは [deskduet](https://github.com/fcwu/deskduet) の Docker コンテナで、karakuri 本体の Mac とは切り離して動かします。
 
 - Bot が画面を見ながら、クリック・入力・キー・スクロール・コマンド実行でデスクトップを操作します（Computer Use）
 - サイドバーの「デスクトップ」で、ライブ画面（noVNC）を見られます。外出先でも karakuri のログイン越しに見られます
