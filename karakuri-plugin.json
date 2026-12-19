@@ -1,0 +1,14 @@
+{
+  "id": "deskduet",
+  "name": "デスクトップ操作（deskduet）",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "description": "別の PC で動く deskduet の Linux デスクトップを、Bot が画面を見ながら操作します。サイドバーの「デスクトップ」でライブ画面を見て、いつでも操作を奪えます",
+  "entry": "./src/index.ts",
+  "capabilities": ["tools", "storage", "secrets", "http", "ui"],
+  "ui": {
+    "pages": [
+      { "id": "desktop", "label": "デスクトップ", "icon": "monitor", "entry": "./ui/desktop.html", "placement": "sidebar" }
+    ]
+  }
+}

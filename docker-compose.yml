@@ -1,0 +1,26 @@
+# deskduet を別の PC（Docker が動く Ubuntu）で動かす例
+#   1. .env に WEB_PASSWORD=<長いランダムな文字列> と DESK_PASSWORD=<sudo 用> を書く（chmod 600）
+#   2. docker compose up -d
+#   3. karakuri のプラグイン設定に http://<この PC の LAN / Tailscale のアドレス>:6080 と WEB_PASSWORD を入れる
+services:
+  desktop:
+    # バージョンは固定する（latest は使わない）。窓の位置（desktop_windows）が要るなら ...-ubuntu-26.04-xfce4
+    image: ghcr.io/fcwu/deskduet:8.1.0-ubuntu-26.04-labwc
+    container_name: deskduet
+    restart: unless-stopped
+    environment:
+      MODE: agent                       # AI が操作し、人はいつでも奪える
+      WEB_PASSWORD: ${WEB_PASSWORD:?WEB_PASSWORD を .env に書いてください}
+      USER: desk                        # root ではなく一般ユーザーで動かす
+      PASSWORD: ${DESK_PASSWORD:?DESK_PASSWORD を .env に書いてください}
+      RESOLUTION: 1600x900              # 画面の大きさを固定する（ブラウザの窓に合わせて変わると座標がずれる）
+      RECORD_TEXT: "false"              # 入力した文字は記録しない（文字数だけ）
+    ports:
+      # LAN / Tailscale のアドレスだけで待ち受ける（例: 100.x.y.z:6080:80）。インターネットには出さない
+      - "6080:80"
+      # VNC の 5900 と WebRTC の 8443/udp は出さない（karakuri は /websockify だけを使う）
+    volumes:
+      - /dev/shm:/dev/shm               # Chromium が落ちないように
+      - deskduet-home:/home/desk        # ブラウザのログインやファイルを残す
+volumes:
+  deskduet-home:
